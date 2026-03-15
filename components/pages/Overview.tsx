@@ -188,7 +188,7 @@ export function Overview() {
               </select>
             </label>
           </div>
-          <div className="fixed top-1.5 right-24 z-[1000]">
+          <div className="fixed top-1.5 right-5 z-[1000] flex items-center gap-2">
             <button
               className={clsx('hover:bg-gray-100/60 rounded-xl px-2 py-0.5')}
               onClick={() => {
@@ -205,8 +205,6 @@ export function Overview() {
               />
               (Login)
             </button>
-          </div>
-          <div className="fixed top-2 right-2 z-[1000]">
             <button
               className="rounded-full bg-yellow-300 hover:bg-yellow-400 transition-colors py-0.5 px-2"
               onClick={() => {
@@ -215,6 +213,15 @@ export function Overview() {
               }}
             >
               Spenden
+            </button>
+            <button
+              className="px-2.5 py-0.5 bg-white/90 hover:bg-white rounded-full border border-gray-300 shadow-sm"
+              onClick={() => {
+                showModal(core, 'profile-switcher')
+              }}
+            >
+              <FaIcon icon={faUserCircle} className="mr-1 text-gray-500" />
+              {(name || core.strings.profile.noname).slice(0, 20)}
             </button>
           </div>
           <div className="mx-8 md:mx-auto mt-6">

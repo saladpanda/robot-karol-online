@@ -6,6 +6,7 @@ import {
   faPlay,
   faSpinner,
   faStop,
+  faUser,
 } from '@fortawesome/free-solid-svg-icons'
 import { FaIcon } from '../helper/FaIcon'
 import { useCore } from '../../lib/state/core'
@@ -19,13 +20,14 @@ import { useState } from 'react'
 import { sliderToDelay } from '../../lib/helper/speedSlider'
 import { exitQuest } from '../../lib/commands/quest'
 import { navigate } from '../../lib/commands/router'
-import { deleteEditorSnapshot } from '../../lib/storage/storage'
+import { deleteEditorSnapshot, getUserName } from '../../lib/storage/storage'
 import { AnimateInView } from '../helper/AnimateIntoView'
 import {
   getExampleId,
   pythonKarolExamples,
 } from '../../lib/data/pythonExamples'
 import { distance } from 'fastest-levenshtein'
+import { showModal } from '../../lib/commands/modal'
 
 export function InteractionBar() {
   const core = useCore()
@@ -74,6 +76,18 @@ export function InteractionBar() {
         >
           <FaIcon icon={faBars} className="sm:mr-2" />
           <span className="hidden sm:inline"> {core.strings.ide.menu}</span>
+        </button>
+        <button
+          className="whitespace-nowrap px-2 py-0.5 border border-gray-300 text-gray-600 bg-white rounded transition duration-150 ease-in-out hover:bg-gray-100 ml-2"
+          onClick={() => {
+            showModal(core, 'profile-switcher')
+          }}
+          title={core.strings.overview.profile}
+        >
+          <FaIcon icon={faUser} className="mr-1" />
+          <span className="hidden sm:inline">
+            {(getUserName() || core.strings.profile.noname).slice(0, 18)}
+          </span>
         </button>
         {(core.ws.page == 'quest' ||
           core.ws.ui.isPlayground ||

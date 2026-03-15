@@ -22,62 +22,271 @@ const karolmaniaSoundEffectsEnabledKey =
   'robot_karol_online_karolmania_sound_effects_enabled'
 const karolmaniaProgressKey = 'robot_karol_online_karolmania_progress'
 const miniProjectCollapsedKey = 'robot_karol_online_mini_project_collapsed'
+const profilesStorageKey = 'robot_karol_online_profiles_v1'
+const activeProfileStorageKey = 'robot_karol_online_active_profile_v1'
+const guestProfileId = 'guest'
 
-export function getUserId() {
-  if (!sessionStorage.getItem(userIdKey) && !localStorage.getItem(userIdKey)) {
-    sessionStorage.setItem(userIdKey, Math.random().toString())
+interface StoredProfile {
+  id: string
+  name: string
+  createdAt: number
+}
+
+function createProfileId() {
+  return `p_${Math.random().toString(36).slice(2, 10)}`
+}
+
+function normalizeProfileName(name: string) {
+  return name
+    .trim()
+    .replace(/[<>"'&]/g, '')
+    .slice(0, 30)
+}
+
+function scopedKey(key: string, profileId: string) {
+  return `robot_karol_profile_${profileId}_${key}`
+}
+
+function scopedCurrentKey(key: string) {
+  return scopedKey(key, getActiveProfileIdInternal())
+}
+
+function readProfiles(): StoredProfile[] {
+  try {
+    const raw = localStorage.getItem(profilesStorageKey)
+    if (!raw) return []
+    const parsed = JSON.parse(raw) as StoredProfile[]
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter((p) => p && p.id)
+  } catch {
+    return []
+  }
+}
+
+function writeProfiles(profiles: StoredProfile[]) {
+  localStorage.setItem(profilesStorageKey, JSON.stringify(profiles))
+}
+
+function ensureGuestStorage() {
+  if (
+    !sessionStorage.getItem(scopedKey(userIdKey, guestProfileId)) &&
+    !localStorage.getItem(scopedKey(userIdKey, guestProfileId))
+  ) {
+    sessionStorage.setItem(
+      scopedKey(userIdKey, guestProfileId),
+      Math.random().toString(),
+    )
+  }
+  if (
+    !sessionStorage.getItem(scopedKey(lngKey, guestProfileId)) &&
+    !localStorage.getItem(scopedKey(lngKey, guestProfileId))
+  ) {
+    sessionStorage.setItem(scopedKey(lngKey, guestProfileId), 'de')
+  }
+  localStorage.removeItem(scopedKey(persistKey, guestProfileId))
+}
+
+function getActiveProfileIdInternal() {
+  ensureProfilesInitialized()
+  const fromLocal = localStorage.getItem(activeProfileStorageKey)
+  const fromSession = sessionStorage.getItem(activeProfileStorageKey)
+  const id = fromLocal || fromSession
+  const profiles = readProfiles()
+
+  if (id === guestProfileId) {
+    ensureGuestStorage()
+    return guestProfileId
   }
 
-  return localStorage.getItem(userIdKey) ?? sessionStorage.getItem(userIdKey)
+  if (id && profiles.some((p) => p.id === id)) {
+    return id
+  }
+
+  if (profiles.length === 0) {
+    localStorage.setItem(activeProfileStorageKey, guestProfileId)
+    sessionStorage.setItem(activeProfileStorageKey, guestProfileId)
+    ensureGuestStorage()
+    return guestProfileId
+  }
+
+  const fallback = profiles[0].id
+  localStorage.setItem(activeProfileStorageKey, fallback)
+  sessionStorage.setItem(activeProfileStorageKey, fallback)
+  return fallback
+}
+
+function ensureProfilesInitialized() {
+  if (readProfiles().length > 0) {
+    return
+  }
+
+  localStorage.setItem(activeProfileStorageKey, guestProfileId)
+  sessionStorage.setItem(activeProfileStorageKey, guestProfileId)
+  ensureGuestStorage()
+}
+
+export function getProfiles() {
+  ensureProfilesInitialized()
+  return readProfiles()
+}
+
+export function getActiveProfileId() {
+  return getActiveProfileIdInternal()
+}
+
+export function setActiveProfileId(profileId: string) {
+  ensureProfilesInitialized()
+  const profiles = readProfiles()
+  if (!profiles.some((p) => p.id === profileId)) {
+    return false
+  }
+  localStorage.setItem(activeProfileStorageKey, profileId)
+  sessionStorage.setItem(activeProfileStorageKey, profileId)
+  return true
+}
+
+export function createProfile(name: string) {
+  ensureProfilesInitialized()
+  const normalizedName = normalizeProfileName(name)
+  const profile: StoredProfile = {
+    id: createProfileId(),
+    name: normalizedName,
+    createdAt: Date.now(),
+  }
+  const profiles = readProfiles()
+  profiles.push(profile)
+  writeProfiles(profiles)
+
+  const initialLng = getLng()
+  localStorage.setItem(
+    scopedKey(userIdKey, profile.id),
+    Math.random().toString(),
+  )
+  localStorage.setItem(scopedKey(userNameKey, profile.id), profile.name)
+  localStorage.setItem(scopedKey(persistKey, profile.id), '1')
+  localStorage.setItem(scopedKey(lngKey, profile.id), initialLng)
+  sessionStorage.setItem(scopedKey(lngKey, profile.id), initialLng)
+
+  setActiveProfileId(profile.id)
+  return profile
+}
+
+export function renameProfile(profileId: string, name: string) {
+  ensureProfilesInitialized()
+  const profiles = readProfiles()
+  const profile = profiles.find((p) => p.id === profileId)
+  if (!profile) return false
+  profile.name = normalizeProfileName(name)
+  writeProfiles(profiles)
+  if (localStorage.getItem(scopedKey(persistKey, profileId))) {
+    localStorage.setItem(scopedKey(userNameKey, profileId), profile.name)
+  } else {
+    localStorage.removeItem(scopedKey(userNameKey, profileId))
+  }
+  sessionStorage.setItem(scopedKey(userNameKey, profileId), profile.name)
+  return true
+}
+
+export function deleteProfile(profileId: string) {
+  ensureProfilesInitialized()
+  const profiles = readProfiles()
+  const remaining = profiles.filter((p) => p.id !== profileId)
+  if (remaining.length === profiles.length) {
+    return false
+  }
+  writeProfiles(remaining)
+
+  const keysToDelete = [
+    userIdKey,
+    userNameKey,
+    persistKey,
+    lngKey,
+    robotImageKey,
+    karolmaniaCarouselIndexKey,
+    karolmaniaMusicEnabledKey,
+    karolmaniaSoundEffectsEnabledKey,
+    miniProjectCollapsedKey,
+    karolmaniaProgressKey,
+  ]
+  for (const key of keysToDelete) {
+    localStorage.removeItem(scopedKey(key, profileId))
+    sessionStorage.removeItem(scopedKey(key, profileId))
+  }
+  for (const id of questList) {
+    localStorage.removeItem(scopedKey(questKey(id), profileId))
+    sessionStorage.removeItem(scopedKey(questKey(id), profileId))
+  }
+
+  if (getActiveProfileIdInternal() === profileId) {
+    if (remaining.length > 0) {
+      setActiveProfileId(remaining[0].id)
+    } else {
+      localStorage.setItem(activeProfileStorageKey, guestProfileId)
+      sessionStorage.setItem(activeProfileStorageKey, guestProfileId)
+      ensureGuestStorage()
+    }
+  }
+  return true
+}
+
+export function getUserId() {
+  const key = scopedCurrentKey(userIdKey)
+  if (!sessionStorage.getItem(key) && !localStorage.getItem(key)) {
+    sessionStorage.setItem(key, Math.random().toString())
+  }
+
+  return localStorage.getItem(key) ?? sessionStorage.getItem(key)
 }
 
 export function getUserName() {
-  return (
-    localStorage.getItem(userNameKey) ??
-    sessionStorage.getItem(userNameKey) ??
-    ''
-  ).trim()
+  const key = scopedCurrentKey(userNameKey)
+  return (localStorage.getItem(key) ?? sessionStorage.getItem(key) ?? '').trim()
 }
 
 export function getLng() {
-  return (localStorage.getItem(lngKey) ||
-    sessionStorage.getItem(lngKey) ||
-    'de') == 'de'
+  const key = scopedCurrentKey(lngKey)
+  return (localStorage.getItem(key) || sessionStorage.getItem(key) || 'de') ==
+    'de'
     ? 'de'
     : 'en'
 }
 
 export function setLngStorage(lng: 'de' | 'en') {
+  const key = scopedCurrentKey(lngKey)
   if (isPersisted()) {
-    localStorage.setItem(lngKey, lng)
+    localStorage.setItem(key, lng)
   }
-  sessionStorage.setItem(lngKey, lng)
+  sessionStorage.setItem(key, lng)
 }
 
 export function setRobotImage(image?: string | null) {
+  const key = scopedCurrentKey(robotImageKey)
   if (image) {
-    localStorage.setItem(robotImageKey, image)
+    localStorage.setItem(key, image)
   }
 }
 
 export function getRobotImage() {
-  return localStorage.getItem(robotImageKey)
+  return localStorage.getItem(scopedCurrentKey(robotImageKey))
 }
 
 export function isPersisted() {
-  return !!localStorage.getItem(persistKey)
+  return !!localStorage.getItem(scopedCurrentKey(persistKey))
 }
 
 export function setUserName(name: string) {
+  const key = scopedCurrentKey(userNameKey)
+  renameProfile(getActiveProfileIdInternal(), name)
   if (isPersisted()) {
-    localStorage.setItem(userNameKey, name)
+    localStorage.setItem(key, name)
   }
-  sessionStorage.setItem(userNameKey, name)
+  sessionStorage.setItem(key, name)
 }
 
 export function getQuestData(id: number) {
-  const rawSes = sessionStorage.getItem(questKey(id))
-  const rawLoc = localStorage.getItem(questKey(id))
+  const key = scopedCurrentKey(questKey(id))
+  const rawSes = sessionStorage.getItem(key)
+  const rawLoc = localStorage.getItem(key)
   if (rawLoc) {
     return JSON.parse(rawLoc) as QuestSessionData_MUST_STAY_COMPATIBLE
   }
@@ -88,10 +297,11 @@ export function getQuestData(id: number) {
 }
 
 export function setQuestData(data: QuestSessionData_MUST_STAY_COMPATIBLE) {
+  const key = scopedCurrentKey(questKey(data.id))
   if (isPersisted()) {
-    localStorage.setItem(questKey(data.id), JSON.stringify(data))
+    localStorage.setItem(key, JSON.stringify(data))
   }
-  sessionStorage.setItem(questKey(data.id), JSON.stringify(data))
+  sessionStorage.setItem(key, JSON.stringify(data))
 }
 
 export function saveToJSON(core: Core) {
@@ -101,7 +311,7 @@ export function saveToJSON(core: Core) {
     [persistKey]: isPersisted(),
     [lngKey]: getLng(),
     [robotImageKey]: getRobotImage(),
-    [karolmaniaProgressKey]: getKarolmaniaProgress,
+    [karolmaniaProgressKey]: getKarolmaniaProgress(),
   }
   for (const id of questList) {
     const questData = getQuestData(id)
@@ -141,8 +351,11 @@ export async function loadFromJSON() {
     reader.addEventListener('load', (e) => {
       if (e.target != null && typeof e.target.result === 'string') {
         const data = JSON.parse(e.target.result)
+        const persistStorageKey = scopedCurrentKey(persistKey)
         if (data[persistKey]) {
-          localStorage.setItem(persistKey, '1')
+          localStorage.setItem(persistStorageKey, '1')
+        } else {
+          localStorage.removeItem(persistStorageKey)
         }
         setUserName(data[userNameKey])
         //setAppearance(data[appearanceKey])
@@ -178,46 +391,79 @@ export async function loadFromJSON() {
 }
 
 export function copySessionToLocal() {
-  localStorage.setItem(userIdKey, sessionStorage.getItem(userIdKey) ?? '')
+  const profileId = getActiveProfileIdInternal()
 
-  localStorage.setItem(persistKey, '1')
+  localStorage.setItem(
+    scopedKey(userIdKey, profileId),
+    sessionStorage.getItem(scopedKey(userIdKey, profileId)) ?? '',
+  )
 
-  localStorage.setItem(userNameKey, sessionStorage.getItem(userNameKey) ?? '')
+  localStorage.setItem(scopedKey(persistKey, profileId), '1')
 
-  localStorage.setItem(lngKey, sessionStorage.getItem(lngKey) ?? 'de')
+  localStorage.setItem(
+    scopedKey(userNameKey, profileId),
+    sessionStorage.getItem(scopedKey(userNameKey, profileId)) ?? '',
+  )
+
+  localStorage.setItem(
+    scopedKey(lngKey, profileId),
+    sessionStorage.getItem(scopedKey(lngKey, profileId)) ?? 'de',
+  )
 
   for (const id of questList) {
     const qd = getQuestData(id)
     if (qd) {
-      localStorage.setItem(questKey(id), JSON.stringify(qd))
+      localStorage.setItem(
+        scopedKey(questKey(id), profileId),
+        JSON.stringify(qd),
+      )
     }
   }
 }
 
 export function copyLocalToSession() {
-  sessionStorage.setItem(userIdKey, localStorage.getItem(userIdKey) ?? '')
-  localStorage.removeItem(userIdKey)
+  const profileId = getActiveProfileIdInternal()
 
-  localStorage.removeItem(persistKey)
+  sessionStorage.setItem(
+    scopedKey(userIdKey, profileId),
+    localStorage.getItem(scopedKey(userIdKey, profileId)) ?? '',
+  )
+  localStorage.removeItem(scopedKey(userIdKey, profileId))
 
-  sessionStorage.setItem(userNameKey, localStorage.getItem(userNameKey) ?? '')
-  localStorage.removeItem(userNameKey)
+  localStorage.removeItem(scopedKey(persistKey, profileId))
 
-  sessionStorage.setItem(lngKey, localStorage.getItem(lngKey) ?? '')
-  localStorage.removeItem(lngKey)
+  sessionStorage.setItem(
+    scopedKey(userNameKey, profileId),
+    localStorage.getItem(scopedKey(userNameKey, profileId)) ?? '',
+  )
+  localStorage.removeItem(scopedKey(userNameKey, profileId))
+
+  sessionStorage.setItem(
+    scopedKey(lngKey, profileId),
+    localStorage.getItem(scopedKey(lngKey, profileId)) ?? '',
+  )
+  localStorage.removeItem(scopedKey(lngKey, profileId))
 
   for (const id of questList) {
     const qd = getQuestData(id)
     if (qd) {
-      localStorage.removeItem(questKey(id))
-      sessionStorage.setItem(questKey(id), JSON.stringify(qd))
+      localStorage.removeItem(scopedKey(questKey(id), profileId))
+      sessionStorage.setItem(
+        scopedKey(questKey(id), profileId),
+        JSON.stringify(qd),
+      )
     }
   }
 }
 
 export function resetStorage() {
-  copyLocalToSession()
-  sessionStorage.clear()
+  const profileId = getActiveProfileIdInternal()
+  for (const id of questList) {
+    localStorage.removeItem(scopedKey(questKey(id), profileId))
+    sessionStorage.removeItem(scopedKey(questKey(id), profileId))
+  }
+  localStorage.removeItem(scopedKey(karolmaniaProgressKey, profileId))
+  sessionStorage.removeItem(scopedKey(karolmaniaProgressKey, profileId))
 }
 
 export function saveEditorSnapshot(core: Core) {
@@ -377,7 +623,9 @@ export function getKarolmaniaSoundEffectsEnabled() {
 
 // Functions for Karolmania high scores
 export function getKarolmaniaProgress(): KarolmaniaProgress_WILL_BE_STORED_ON_CLIENT {
-  const progressData = localStorage.getItem(karolmaniaProgressKey)
+  const progressData = localStorage.getItem(
+    scopedCurrentKey(karolmaniaProgressKey),
+  )
   if (!progressData) {
     return { levels: {} }
   }
@@ -395,7 +643,10 @@ export function getKarolmaniaProgress(): KarolmaniaProgress_WILL_BE_STORED_ON_CL
 export function setKarolmaniaProgress(
   progress: KarolmaniaProgress_WILL_BE_STORED_ON_CLIENT,
 ) {
-  localStorage.setItem(karolmaniaProgressKey, JSON.stringify(progress))
+  localStorage.setItem(
+    scopedCurrentKey(karolmaniaProgressKey),
+    JSON.stringify(progress),
+  )
 }
 
 export function saveKarolmaniaHighScore(
@@ -417,7 +668,10 @@ export function saveKarolmaniaHighScore(
     }
 
     // Save to localStorage
-    localStorage.setItem(karolmaniaProgressKey, JSON.stringify(progress))
+    localStorage.setItem(
+      scopedCurrentKey(karolmaniaProgressKey),
+      JSON.stringify(progress),
+    )
   }
 
   return isNewPB

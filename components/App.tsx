@@ -28,7 +28,7 @@ import { useEffect, useRef } from 'react'
 import { hydrateFromHash } from '../lib/commands/router'
 import { LoadingScreen } from './helper/LoadingScreen'
 import { submitAnalyzeEvent } from '../lib/commands/analyze'
-import { setLockToKarolCode } from '../lib/storage/storage'
+import { getUserName, setLockToKarolCode } from '../lib/storage/storage'
 import { Karolmania } from './pages/Karolmania'
 import { KarolmaniaGame } from './pages/KarolmaniaGame'
 import { Donate } from './pages/Donate'
@@ -38,9 +38,22 @@ import { Flashcards } from './pages/Flashcards'
 import { CharacterModal } from './modals/CharacterModal'
 import { ChatGuide } from './modals/ChatGuide'
 import { PythonListing } from './modals/PythonListing'
+import { ProfileSwitcherModal } from './modals/ProfileSwitcherModal'
+import { showModal } from '../lib/commands/modal'
+import { FaIcon } from './helper/FaIcon'
+import { faUserCircle } from '@fortawesome/free-solid-svg-icons'
 
 export function App() {
   const core = useCore()
+  const showFloatingProfileButton = [
+    'demo',
+    'inspiration',
+    'inspiration-old',
+    'karolmania',
+    'karolmania-game',
+    'donate',
+    'flashcards',
+  ].includes(core.ws.page)
 
   useEffect(() => {
     function onHashChange() {
@@ -91,6 +104,20 @@ export function App() {
 
   return (
     <ErrorBoundary>
+      {showFloatingProfileButton && (
+        <div className="fixed top-1 right-32 z-[1200]">
+          <button
+            className="px-2.5 py-0.5 bg-white/90 hover:bg-white rounded-full border border-gray-300 shadow-sm"
+            aria-label={core.strings.profile.switchUser}
+            onClick={() => {
+              showModal(core, 'profile-switcher')
+            }}
+          >
+            <FaIcon icon={faUserCircle} className="mr-1 text-gray-500" />
+            {(getUserName() || core.strings.profile.noname).slice(0, 20)}
+          </button>
+        </div>
+      )}
       {renderPage()}
       {renderModal()}
       {core.ws.settings.mode == 'code' &&
@@ -171,6 +198,8 @@ export function App() {
       return <ChatGuide />
     } else if (core.ws.modal == 'python-listing') {
       return <PythonListing />
+    } else if (core.ws.modal == 'profile-switcher') {
+      return <ProfileSwitcherModal />
     } else {
       return null
     }
