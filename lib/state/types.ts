@@ -223,6 +223,7 @@ export interface WorkspaceState {
     | 'character'
     | 'chat-guide'
     | 'python-listing'
+    | 'profile-switcher'
     | null
 
   renderCounter: number // e.g. if storage is updated
